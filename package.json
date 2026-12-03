@@ -1,0 +1,13 @@
+{
+  "name": "isytube",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ISyTube — PWA con estética ISyMusic para descargar playlists de YouTube en M4A (con soporte opcional de playlists privadas vía Google OAuth).",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

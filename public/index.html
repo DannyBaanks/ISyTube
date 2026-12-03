@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0a0f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ISyTube">
+  <title>ISyTube</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+
+  <div class="shell">
+    <nav id="rail" aria-label="Navegación principal">
+      <button type="button" class="rail-btn active" data-tab="youtube">
+        <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+        <span>YouTube</span>
+      </button>
+      <button type="button" class="rail-btn" data-tab="downloads">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+        <span>Descargas</span>
+        <em class="rail-badge" id="dlBadge" hidden>0</em>
+      </button>
+      <button type="button" class="rail-btn" data-tab="account">
+        <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+        <span>Cuenta</span>
+        <i class="rail-dot" id="oauthDot" hidden></i>
+      </button>
+    </nav>
+
+    <main id="stage">
+      <div class="container">
+        <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+        <!-- TAB: YOUTUBE -->
+        <section id="tab-youtube" class="view active">
+          <header class="view-head">
+            <div class="kicker">ISYTUBE · ATELIER DE DESCARGA</div>
+            <h1>ISyTube</h1>
+            <div class="pills" role="tablist">
+              <button type="button" class="pill active" data-mode="link">Enlace / Buscar</button>
+              <button type="button" class="pill" data-mode="mine">Mis Playlists</button>
+            </div>
+          </header>
+
+          <div id="remoteBanner" class="panel-card" hidden>
+            <div class="panel-row" style="margin-bottom:0">
+              <div>
+                <h3>Conecta tu servidor ISyTube</h3>
+                <p class="sub">Estás en GitHub Pages. Para descargar playlists, apunta a tu servidor local o Tailscale (<code>node server.mjs</code>).</p>
+              </div>
+              <button type="button" class="chip-btn primary" id="bannerConfigBtn">Configurar</button>
+            </div>
+          </div>
+
+          <!-- MODO: ENLACE / BUSCAR -->
+          <div id="mode-link">
+            <form id="resolveForm" class="search-bar" autocomplete="off">
+              <svg class="search-ic" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+              <input id="queryInput" type="search" placeholder="Pega una playlist de YouTube / YT Music o busca una canción…" enterkeyhint="search" required>
+              <button type="submit" id="resolveBtn" class="search-go">Cargar</button>
+            </form>
+          </div>
+
+          <!-- MODO: MIS PLAYLISTS (OAUTH) -->
+          <div id="mode-mine" hidden>
+            <div id="mineDisconnected" class="chamber-card compact" hidden>
+              <div class="chamber-emblem small">
+                <img src="./icon.svg" alt="" width="56" height="56">
+              </div>
+              <h2>Playlists privadas y Me gusta</h2>
+              <p>Conecta tu cuenta de Google (opcional) para cargar tus playlists privadas, <em>Me gusta</em> de YouTube Music y <em>Videos que me gustan</em>.</p>
+              <button type="button" class="cta-btn" id="goAccountBtn">
+                <svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
+                <span>Configurar Google OAuth</span>
+              </button>
+            </div>
+
+            <div id="mineConnected" hidden>
+              <div class="section-bar">
+                <span class="sub">Tus playlists de YouTube</span>
+                <button type="button" class="ghost-btn" id="refreshPlaylistsBtn">Actualizar</button>
+              </div>
+              <div id="playlistsGrid" class="pl-grid"></div>
+            </div>
+          </div>
+
+          <!-- PROGRESO ACTIVO / COMPLETADO -->
+          <div id="jobCard" class="job-card" hidden>
+            <div class="job-top">
+              <div class="job-meta">
+                <div class="eq anim" id="jobEq"><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="job-titles">
+                  <span class="kicker" id="jobStage">PREPARANDO…</span>
+                  <strong id="jobTrack">Iniciando descarga</strong>
+                </div>
+              </div>
+              <span class="job-counter" id="jobCounter">0 / 0</span>
+            </div>
+            <div class="ribbon"><span id="jobBar"></span></div>
+            <div class="job-actions" id="jobRunningActions">
+              <span class="sub" id="jobSub">M4A · portada 1:1 · metadatos incrustados</span>
+              <button type="button" class="ghost-btn danger" id="cancelJobBtn">Cancelar</button>
+            </div>
+            <div class="job-done-actions" id="jobDoneActions" hidden>
+              <a id="downloadZipBtn" class="cta-btn" href="#" download>
+                <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+                <span id="downloadZipLabel">Descargar ZIP</span>
+              </a>
+              <button type="button" class="ghost-btn" id="openDownloadsTabBtn">Ver pistas sueltas</button>
+            </div>
+            <div id="jobFailedList" class="job-failed" hidden></div>
+          </div>
+
+          <!-- ESTADO VACÍO (CÁMARA ACÚSTICA ISYMUSIC) -->
+          <div id="emptyChamber" class="chamber-card">
+            <div class="chamber-emblem" aria-hidden="true">
+              <svg viewBox="0 0 128 128">
+                <defs>
+                  <radialGradient id="emGlow" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stop-color="#ff5e3a" stop-opacity=".6"/>
+                    <stop offset="55%" stop-color="#ff5e3a" stop-opacity=".14"/>
+                    <stop offset="100%" stop-color="#ff5e3a" stop-opacity="0"/>
+                  </radialGradient>
+                </defs>
+                <circle cx="64" cy="64" r="56" fill="url(#emGlow)"/>
+                <circle cx="64" cy="64" r="54" fill="none" stroke="#f5f0e8" stroke-opacity=".22" stroke-width="1.2"/>
+                <circle cx="64" cy="64" r="37" fill="none" stroke="#f5f0e8" stroke-opacity=".13" stroke-width="1"/>
+                <circle cx="64" cy="64" r="20" fill="none" stroke="#ff5e3a" stroke-opacity=".42" stroke-width="1.2"/>
+                <path d="M12 64 C 30 34, 48 40, 64 64 C 80 88, 98 94, 116 64" fill="none" stroke="#f5b841" stroke-width="2" stroke-linecap="round" opacity=".9"/>
+                <circle cx="64" cy="64" r="4.5" fill="#ff5e3a"/>
+                <circle cx="64" cy="64" r="1.8" fill="#fff4ea"/>
+              </svg>
+            </div>
+            <h2>Tu cámara de descarga está lista</h2>
+            <p>Pega cualquier playlist pública o no listada de YouTube / YouTube Music arriba, o conecta tu cuenta para traer tus playlists privadas.</p>
+            <div class="chamber-hint">
+              <span>Cada canción se entrega en</span>
+              <strong>M4A con portada 1:1 y metadatos</strong>
+              <span>lista para importar directo en ISyMusic desde Archivos.</span>
+            </div>
+            <button type="button" class="cta-btn" id="pasteBtn">
+              <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+              <span>Pegar enlace de playlist</span>
+            </button>
+          </div>
+
+          <!-- PLAYLIST CARGADA -->
+          <div id="playlistView" hidden>
+            <div class="pl-hero">
+              <div class="pl-hero-glow"></div>
+              <div class="pl-hero-info">
+                <span class="kicker" id="plKind">PLAYLIST</span>
+                <h2 id="plTitle">Playlist</h2>
+                <div class="pl-hero-badges">
+                  <span id="plCount">0 pistas</span>
+                  <span id="plSelectedBadge">0 seleccionadas</span>
+                </div>
+              </div>
+              <div class="pl-hero-controls">
+                <button type="button" class="chip-btn" id="onlyMusicBtn" aria-pressed="false">Solo música</button>
+                <button type="button" class="chip-btn" id="selectAllNewBtn">Todas nuevas</button>
+                <button type="button" class="chip-btn" id="clearSelBtn">Limpiar</button>
+              </div>
+            </div>
+
+            <div id="tracksList" class="tracks-list"></div>
+          </div>
+        </section>
+
+        <!-- TAB: DESCARGAS -->
+        <section id="tab-downloads" class="view" hidden>
+          <header class="view-head">
+            <div class="kicker">BIBLIOTECA LISTA PARA ISYMUSIC</div>
+            <h1>Descargas</h1>
+          </header>
+
+          <div class="section-bar">
+            <span class="sub" id="dlSummary">0 archivos M4A en el servidor</span>
+            <button type="button" class="ghost-btn" id="refreshDlBtn">Actualizar</button>
+          </div>
+
+          <div id="downloadsEmpty" class="chamber-card compact" hidden>
+            <h2>Aún no hay archivos descargados</h2>
+            <p>Cuando descargues una playlist desde la pestaña YouTube, los archivos <code>.m4a</code> aparecerán aquí listos para bajar a tu iPhone.</p>
+          </div>
+
+          <div id="downloadsList" class="tracks-list"></div>
+        </section>
+
+        <!-- TAB: CUENTA (SERVIDOR + OAUTH OPCIONAL) -->
+        <section id="tab-account" class="view" hidden>
+          <header class="view-head">
+            <div class="kicker">SERVIDOR & GOOGLE OAUTH2 PKCE</div>
+            <h1>Cuenta</h1>
+          </header>
+
+          <div class="panel-card">
+            <div class="panel-row">
+              <div>
+                <h3>Servidor ISyTube</h3>
+                <p class="sub" id="serverStatusText">Mismo origen (local)</p>
+              </div>
+              <span class="status-pill" id="serverStatusPill">—</span>
+            </div>
+            <form id="serverForm" class="stack-form">
+              <input id="serverUrlInput" type="url" placeholder="https://tu-pc.ts.net:8742 (vacío = mismo origen)">
+              <div class="oauth-actions">
+                <button type="submit" class="chip-btn primary">Guardar servidor</button>
+                <button type="button" class="ghost-btn" id="resetServerBtn">Usar origen actual</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-row">
+              <div>
+                <h3>Estado de conexión</h3>
+                <p class="sub" id="oauthStatusText">Comprobando…</p>
+              </div>
+              <span class="status-pill" id="oauthStatusPill">—</span>
+            </div>
+
+            <div class="oauth-actions" id="oauthConnectedBar" hidden>
+              <button type="button" class="cta-btn" id="openMineBtn">Abrir mis playlists</button>
+              <button type="button" class="ghost-btn danger" id="disconnectOAuthBtn">Desconectar</button>
+            </div>
+
+            <div id="oauthConnectBar" hidden>
+              <button type="button" class="cta-btn" id="connectGoogleBtn">
+                <svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
+                <span>Conectar con Google</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h3>Credenciales de Google Cloud</h3>
+            <p class="sub">Necesarias solo si quieres acceder a tus playlists privadas o <em>Me gusta</em>. Agrega este URI de redirección autorizado en tu cliente OAuth de tipo <strong>Aplicación web</strong>:</p>
+            <div class="copy-box">
+              <code id="redirectUriCode">—</code>
+              <button type="button" class="chip-btn" id="copyRedirectBtn">Copiar</button>
+            </div>
+
+            <label class="file-drop">
+              <input type="file" id="oauthJsonFile" accept=".json,application/json" hidden>
+              <span>Importar archivo <code>client_secret_*.json</code></span>
+            </label>
+
+            <div class="divider"><span>o ingrésalo manualmente</span></div>
+
+            <form id="oauthManualForm" class="stack-form">
+              <input id="clientIdInput" type="text" placeholder="Client ID (…apps.googleusercontent.com)" required>
+              <input id="clientSecretInput" type="password" placeholder="Client Secret (opcional si PKCE público)">
+              <button type="submit" class="chip-btn primary">Guardar credenciales</button>
+            </form>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- BARRA FLOTANTE DE DESCARGA -->
+  <div id="actionDock" class="action-dock" hidden>
+    <div class="dock-info">
+      <strong id="dockCount">0 seleccionadas</strong>
+      <span>M4A · portada 1:1 · tags</span>
+    </div>
+    <button type="button" class="cta-btn" id="startDownloadBtn">
+      <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+      <span>Descargar</span>
+    </button>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
