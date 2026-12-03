@@ -3,22 +3,13 @@ import { DEFAULT_API_BASE } from './config.js';
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
-const SERVER_KEY = 'isytube.apiBase';
-
-function initialApiBase() {
-  const saved = (localStorage.getItem(SERVER_KEY) || '').trim().replace(/\/+$/, '');
-  if (saved) return saved;
-  if (location.hostname.endsWith('.github.io')) {
-    return (DEFAULT_API_BASE || '').trim().replace(/\/+$/, '');
-  }
-  return '';
-}
+const API_BASE = location.hostname.endsWith('.github.io')
+  ? (DEFAULT_API_BASE || '').trim().replace(/\/+$/, '')
+  : '';
 
 const state = {
   tab: 'youtube',
   mode: 'link',
-  apiBase: initialApiBase(),
-  serverOnline: false,
   oauth: { configured: false, connected: false, redirectUri: '' },
   playlists: [],
   current: null,       // { title, kind, total, entries }
@@ -30,11 +21,7 @@ const state = {
 };
 
 function apiUrl(p) {
-  return `${state.apiBase}${p}`;
-}
-
-function isStaticHost() {
-  return location.hostname.endsWith('.github.io');
+  return `${API_BASE}${p}`;
 }
 
 function showToast(msg, kind = '') {
@@ -104,48 +91,13 @@ function setMode(mode) {
 // ---------------------------------------------------------------------------
 
 async function refreshHealth() {
-  const serverInput = $('#serverUrlInput');
-  if (serverInput) serverInput.value = state.apiBase;
-
-  if (isStaticHost() && !state.apiBase) {
-    state.serverOnline = false;
-    $('#remoteBanner').hidden = false;
-    renderServerState();
-    renderAccountState();
-    return;
-  }
-
   try {
     const h = await api('/api/health');
-    state.serverOnline = true;
-    $('#remoteBanner').hidden = true;
     state.oauth = { ...h.oauth, redirectUri: h.redirectUri };
-    renderServerState();
     renderAccountState();
     if (state.mode === 'mine') renderMinePanel();
   } catch (err) {
-    state.serverOnline = false;
-    if (isStaticHost()) $('#remoteBanner').hidden = false;
-    renderServerState();
-    showToast(`Servidor sin conexión: ${err.message}`, 'err');
-  }
-}
-
-function renderServerState() {
-  const pill = $('#serverStatusPill');
-  const txt = $('#serverStatusText');
-  if (state.serverOnline) {
-    pill.textContent = 'En línea';
-    pill.className = 'status-pill ok';
-    txt.textContent = state.apiBase ? `Conectado a ${state.apiBase}` : `Mismo origen (${location.origin})`;
-  } else if (isStaticHost() && !state.apiBase) {
-    pill.textContent = 'Sin configurar';
-    pill.className = 'status-pill';
-    txt.textContent = 'Ingresa la URL de tu servidor ISyTube (por ejemplo Tailscale HTTPS).';
-  } else {
-    pill.textContent = 'Sin conexión';
-    pill.className = 'status-pill';
-    txt.textContent = `No responde ${state.apiBase || location.origin}`;
+    showToast(`No se pudo conectar con el servidor: ${err.message}`, 'err');
   }
 }
 
@@ -557,26 +509,6 @@ $('#connectGoogleBtn').addEventListener('click', async () => {
   } catch (err) {
     showToast(err.message, 'err');
   }
-});
-
-$('#bannerConfigBtn').addEventListener('click', () => setTab('account'));
-
-$('#serverForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const val = $('#serverUrlInput').value.trim().replace(/\/+$/, '');
-  state.apiBase = val;
-  if (val) localStorage.setItem(SERVER_KEY, val);
-  else localStorage.removeItem(SERVER_KEY);
-  await refreshHealth();
-  await loadDownloadsBadge();
-  if (state.serverOnline) showToast('Servidor ISyTube conectado.', 'ok');
-});
-
-$('#resetServerBtn').addEventListener('click', async () => {
-  state.apiBase = '';
-  localStorage.removeItem(SERVER_KEY);
-  $('#serverUrlInput').value = '';
-  await refreshHealth();
 });
 
 $('#disconnectOAuthBtn').addEventListener('click', async () => {

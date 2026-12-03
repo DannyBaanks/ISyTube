@@ -50,16 +50,6 @@
             </div>
           </header>
 
-          <div id="remoteBanner" class="panel-card" hidden>
-            <div class="panel-row" style="margin-bottom:0">
-              <div>
-                <h3>Conecta tu servidor ISyTube</h3>
-                <p class="sub">Estás en GitHub Pages. Para descargar playlists, apunta a tu servidor local o Tailscale (<code>node server.mjs</code>).</p>
-              </div>
-              <button type="button" class="chip-btn primary" id="bannerConfigBtn">Configurar</button>
-            </div>
-          </div>
-
           <!-- MODO: ENLACE / BUSCAR -->
           <div id="mode-link">
             <form id="resolveForm" class="search-bar" autocomplete="off">
@@ -195,29 +185,12 @@
           <div id="downloadsList" class="tracks-list"></div>
         </section>
 
-        <!-- TAB: CUENTA (SERVIDOR + OAUTH OPCIONAL) -->
+        <!-- TAB: CUENTA (OAUTH OPCIONAL) -->
         <section id="tab-account" class="view" hidden>
           <header class="view-head">
-            <div class="kicker">SERVIDOR & GOOGLE OAUTH2 PKCE</div>
+            <div class="kicker">OPCIONAL · GOOGLE OAUTH2 PKCE</div>
             <h1>Cuenta</h1>
           </header>
-
-          <div class="panel-card">
-            <div class="panel-row">
-              <div>
-                <h3>Servidor ISyTube</h3>
-                <p class="sub" id="serverStatusText">Mismo origen (local)</p>
-              </div>
-              <span class="status-pill" id="serverStatusPill">—</span>
-            </div>
-            <form id="serverForm" class="stack-form">
-              <input id="serverUrlInput" type="url" placeholder="https://tu-pc.ts.net:8742 (vacío = mismo origen)">
-              <div class="oauth-actions">
-                <button type="submit" class="chip-btn primary">Guardar servidor</button>
-                <button type="button" class="ghost-btn" id="resetServerBtn">Usar origen actual</button>
-              </div>
-            </form>
-          </div>
 
           <div class="panel-card">
             <div class="panel-row">
