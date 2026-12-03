@@ -163,11 +163,42 @@
                   <span id="plSelectedBadge">0 seleccionadas</span>
                 </div>
               </div>
+              <div class="pl-filter-bar">
+                <svg class="search-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+                <input
+                  id="trackFilterInput"
+                  type="search"
+                  placeholder="Filtrar pistas por título, artista o canal…"
+                  aria-label="Filtrar pistas por título o autor"
+                  autocomplete="off"
+                >
+                <button type="button" class="filter-clear-btn" id="clearFilterBtn" aria-label="Limpiar filtro" hidden>×</button>
+              </div>
               <div class="pl-hero-controls">
                 <button type="button" class="chip-btn" id="onlyMusicBtn" aria-pressed="false">Solo música</button>
                 <button type="button" class="chip-btn" id="selectAllNewBtn">Todas nuevas</button>
                 <button type="button" class="chip-btn" id="clearSelBtn">Limpiar</button>
+                <span class="controls-sep" aria-hidden="true"></span>
+                <button type="button" class="chip-btn" id="exportTxtBtn" title="Exportar pistas seleccionadas en formato TXT">
+                  Exportar TXT
+                </button>
+                <button type="button" class="chip-btn" id="exportCsvBtn" title="Exportar pistas seleccionadas en formato CSV">
+                  Exportar CSV
+                </button>
+                <span class="controls-sep" aria-hidden="true"></span>
+                <button type="button" class="chip-btn" id="soundAlertToggleBtn" aria-pressed="true" title="Alerta sonora al terminar la cola">
+                  🔔 Sonido al terminar
+                </button>
+                <button type="button" class="chip-btn" id="pushAlertToggleBtn" aria-pressed="false" title="Notificación del navegador al terminar la cola">
+                  📲 Avisar al terminar
+                </button>
               </div>
+            </div>
+
+            <div id="tracksFilterEmpty" class="chamber-card compact" hidden>
+              <h3>Sin coincidencias en esta playlist</h3>
+              <p id="tracksFilterEmptyText">No encontramos pistas que coincidan con tu búsqueda.</p>
+              <button type="button" class="ghost-btn" id="resetTrackFilterBtn">Mostrar todas las pistas</button>
             </div>
 
             <div id="tracksList" class="tracks-list"></div>
@@ -308,10 +339,14 @@
       <strong id="dockCount">0 seleccionadas</strong>
       <span>M4A · portada 1:1 · tags</span>
     </div>
-    <button type="button" class="cta-btn" id="startDownloadBtn">
-      <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/></svg>
-      <span>Descargar</span>
-    </button>
+    <div class="dock-actions">
+      <button type="button" class="ghost-btn sm" id="dockExportTxtBtn" title="Exportar enlaces seleccionados en TXT">TXT</button>
+      <button type="button" class="ghost-btn sm" id="dockExportCsvBtn" title="Exportar selección en CSV">CSV</button>
+      <button type="button" class="cta-btn" id="startDownloadBtn">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+        <span>Descargar</span>
+      </button>
+    </div>
   </div>
 
   <script type="module" src="./app.js?v=dev0000"></script>

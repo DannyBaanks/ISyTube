@@ -12,6 +12,12 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  parseTrackMetadata,
+  cleanTrackName,
+  buildFfmpegMetadataArgs,
+  runWithConcurrency,
+} from './lib/track-meta.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -29,6 +35,7 @@ const EXTRA_ORIGINS = (process.env.ALLOW_ORIGIN || '')
 const DOWNLOAD_TTL_MIN = Number(process.env.DOWNLOAD_TTL_MIN ?? 30);
 const MAX_ACTIVE_JOBS = Number(process.env.MAX_ACTIVE_JOBS) || 3;
 const MAX_BATCH_TRACKS = Number(process.env.MAX_BATCH_TRACKS) || 60;
+const TRACK_CONCURRENCY = Math.max(1, Math.min(6, Number(process.env.TRACK_CONCURRENCY) || 3));
 const COOKIES_FILE = path.join(DATA_DIR, 'cookies.txt');
 
 function isAllowedOrigin(origin) {
@@ -201,29 +208,6 @@ async function readDownloadedIndex() {
 
 async function writeDownloadedIndex(map) {
   await fsp.writeFile(INDEX_FILE, JSON.stringify(map, null, 2), 'utf8');
-}
-
-function cleanTrackName(rawTitle, channel) {
-  let s = String(rawTitle || 'Sin título')
-    .replace(/\s*[\(\[]\s*(official\s*(music\s*)?video|official\s*audio|video\s*oficial|audio\s*oficial|lyric\s*video|lyrics?|letra|hd|4k|hq|visualizer|en\s*vivo\s*oficial)\s*[\)\]]/gi, '')
-    .replace(/\s*\|\s*[^|]{2,40}$/g, '')
-    .replace(/[\\/:*?"<>|]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (!s) s = 'Pista';
-
-  if (!s.includes(' - ') && channel) {
-    const cleanChannel = String(channel)
-      .replace(/\s*-\s*Topic$/i, '')
-      .replace(/VEVO$/i, '')
-      .replace(/[\\/:*?"<>|]/g, ' ')
-      .trim();
-    if (cleanChannel && !s.toLowerCase().startsWith(cleanChannel.toLowerCase())) {
-      s = `${cleanChannel} - ${s}`;
-    }
-  }
-  return s.slice(0, 140).trim();
 }
 
 function classifyTrack({ title = '', channel = '', duration = null, topicCategories = [], categoryId = null }) {
@@ -465,10 +449,14 @@ async function listPlaylistItemsOAuth(req, playlistId, fallbackTitle = 'Playlist
       topicCategories: m.topicCategories,
       categoryId: m.categoryId,
     });
+    const parsedMeta = parseTrackMetadata(item.title, channel, fallbackTitle);
     return {
       id: item.id,
       title: item.title,
-      cleanName: cleanTrackName(item.title, channel),
+      cleanName: parsedMeta.cleanName,
+      cleanTitle: parsedMeta.title,
+      cleanArtist: parsedMeta.artist,
+      cleanAlbum: parsedMeta.album,
       url: `https://www.youtube.com/watch?v=${item.id}`,
       channel,
       duration,
@@ -541,6 +529,8 @@ async function resolveWithYtDlp(input) {
   const downloadedIndex = await readDownloadedIndex();
   const rawList = Array.isArray(data.entries) ? data.entries.filter(Boolean) : [data];
 
+  const playlistTitle = data.title || (isUrl ? 'Playlist de YouTube' : `Resultados para “${q}”`);
+
   const entries = rawList
     .filter((e) => e && (e.id || e.url))
     .map((e, idx) => {
@@ -556,11 +546,15 @@ async function resolveWithYtDlp(input) {
       const url = id && id.length === 11
         ? `https://www.youtube.com/watch?v=${id}`
         : (e.webpage_url || e.url || q);
+      const parsedMeta = parseTrackMetadata(title, channel, Array.isArray(data.entries) && isUrl ? playlistTitle : (e.album || ''));
 
       return {
         id: id || `track_${idx}`,
         title,
-        cleanName: cleanTrackName(title, channel),
+        cleanName: parsedMeta.cleanName,
+        cleanTitle: parsedMeta.title,
+        cleanArtist: parsedMeta.artist,
+        cleanAlbum: parsedMeta.album,
         url,
         channel,
         duration,
@@ -577,7 +571,7 @@ async function resolveWithYtDlp(input) {
   }
 
   return {
-    title: data.title || (isUrl ? 'Playlist de YouTube' : `Resultados para “${q}”`),
+    title: playlistTitle,
     kind: Array.isArray(data.entries) ? (isUrl ? 'playlist' : 'search') : 'video',
     total: entries.length,
     entries,
@@ -605,15 +599,87 @@ function uniqueFilename(baseName, ext = '.m4a') {
   return `${safe}${ext}`;
 }
 
-function downloadTrackWithYtDlp(track, job) {
+let indexWriteLock = Promise.resolve();
+function recordDownloadedTrack(trackId, fileName) {
+  indexWriteLock = indexWriteLock.then(async () => {
+    const idxMap = await readDownloadedIndex();
+    idxMap[trackId] = fileName;
+    await writeDownloadedIndex(idxMap);
+  }).catch(() => {});
+  return indexWriteLock;
+}
+
+/**
+ * Reescribe los átomos MP4 (`©nam`, `©ART`, `©alb`, `aART`) con FFmpeg sin
+ * recodificar audio ni portada (`-c copy`), para que `readMP4` de ISyMusic
+ * lea Título, Artista y Álbum limpios en lugar del título crudo de YouTube.
+ */
+async function stampCleanMp4Atoms(filePath, { title, artist, album }) {
+  const tmpPath = `${filePath}.tagging.m4a`;
+  try {
+    const metaArgs = buildFfmpegMetadataArgs({ title, artist, album });
+    const args = [
+      '-y',
+      '-i', filePath,
+      '-map', '0',
+      '-c', 'copy',
+      ...metaArgs,
+      tmpPath,
+    ];
+    const { code } = await execCollect(FFMPEG_BIN, args, 30000);
+    if (code === 0 && fs.existsSync(tmpPath)) {
+      await fsp.rename(tmpPath, filePath);
+    } else {
+      await fsp.unlink(tmpPath).catch(() => {});
+    }
+  } catch {
+    await fsp.unlink(tmpPath).catch(() => {});
+  }
+}
+
+function calcJobOverallPercent(job) {
+  const total = job.tracks.length || 1;
+  let sum = 0;
+  for (const t of job.tracks) {
+    sum += job.progressByTrack.get(t.id) ?? 0;
+  }
+  return Math.max(4, Math.min(100, Number((sum / total).toFixed(1))));
+}
+
+function emitJobProgress(job, track, trackIndex, stage, trackPct) {
+  job.progressByTrack.set(track.id, Math.max(0, Math.min(100, trackPct)));
+  const activeCount = job.activeChildren.size;
+  emitJob(job, 'progress', {
+    index: job.completed.length + job.failed.length + 1,
+    trackIndex,
+    total: job.tracks.length,
+    trackId: track.id,
+    title: track.cleanName || track.title,
+    stage,
+    percent: trackPct,
+    overallPercent: calcJobOverallPercent(job),
+    activeWorkers: activeCount,
+    completed: job.completed.length,
+    failed: job.failed.length,
+  });
+}
+
+function downloadTrackWithYtDlp(track, trackIndex, job) {
   return new Promise(async (resolve, reject) => {
     const index = await readDownloadedIndex();
     const existingName = index[track.id];
     if (existingName && fs.existsSync(path.join(DOWNLOADS_DIR, existingName))) {
+      job.progressByTrack.set(track.id, 100);
       return resolve({ fileName: existingName, reused: true });
     }
 
-    const finalName = uniqueFilename(track.cleanName || track.title, '.m4a');
+    const parsed = parseTrackMetadata(track.title, track.channel, job.playlistTitle);
+    const cleanTitle = (track.cleanTitle || parsed.title || '').trim();
+    const cleanArtist = (track.cleanArtist || parsed.artist || '').trim();
+    const cleanAlbum = (track.cleanAlbum !== undefined ? track.cleanAlbum : parsed.album || '').trim();
+    const displayCleanName = track.cleanName || parsed.cleanName || track.title;
+
+    const finalName = uniqueFilename(displayCleanName, '.m4a');
     const stem = finalName.replace(/\.m4a$/i, '');
     const outTemplate = path.join(DOWNLOADS_DIR, `${stem}.%(ext)s`);
 
@@ -637,34 +703,16 @@ function downloadTrackWithYtDlp(track, job) {
     ];
 
     const child = spawn(YTDLP_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    job.activeChild = child;
+    job.activeChildren.add(child);
 
     let stderrBuf = '';
     const onLine = (line) => {
       const m = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);
       if (m) {
-        const pct = Math.min(100, Math.max(0, parseFloat(m[1])));
-        emitJob(job, 'progress', {
-          index: job.currentIndex,
-          total: job.tracks.length,
-          trackId: track.id,
-          title: track.cleanName || track.title,
-          stage: 'Descargando audio…',
-          percent: pct,
-          completed: job.completed.length,
-          failed: job.failed.length,
-        });
+        const pct = Math.min(92, Math.max(4, parseFloat(m[1]) * 0.92));
+        emitJobProgress(job, track, trackIndex, 'Descargando audio…', pct);
       } else if (/\[ExtractAudio\]|\[EmbedThumbnail\]|\[Metadata\]/.test(line)) {
-        emitJob(job, 'progress', {
-          index: job.currentIndex,
-          total: job.tracks.length,
-          trackId: track.id,
-          title: track.cleanName || track.title,
-          stage: 'Incrustando portada y metadatos…',
-          percent: 96,
-          completed: job.completed.length,
-          failed: job.failed.length,
-        });
+        emitJobProgress(job, track, trackIndex, 'Incrustando portada 1:1 y átomos ISyMusic…', 95);
       }
     };
 
@@ -681,21 +729,30 @@ function downloadTrackWithYtDlp(track, job) {
     });
 
     child.on('error', (err) => {
-      job.activeChild = null;
+      job.activeChildren.delete(child);
       reject(err);
     });
 
     child.on('close', async (code) => {
-      job.activeChild = null;
+      job.activeChildren.delete(child);
       if (job.cancelled) {
         return reject(new Error('Cancelado'));
       }
       const expectedPath = path.join(DOWNLOADS_DIR, finalName);
       if (code === 0 && fs.existsSync(expectedPath)) {
-        const idxMap = await readDownloadedIndex();
-        idxMap[track.id] = finalName;
-        await writeDownloadedIndex(idxMap);
-        return resolve({ fileName: finalName, reused: false });
+        emitJobProgress(job, track, trackIndex, 'Sellando átomos MP4 para ISyMusic…', 98);
+        await stampCleanMp4Atoms(expectedPath, {
+          title: cleanTitle,
+          artist: cleanArtist,
+          album: cleanAlbum,
+        });
+        job.progressByTrack.set(track.id, 100);
+        await recordDownloadedTrack(track.id, finalName);
+        return resolve({
+          fileName: finalName,
+          reused: false,
+          meta: { title: cleanTitle, artist: cleanArtist, album: cleanAlbum },
+        });
       }
       const errLine = formatYtDlpError(stderrBuf, code);
       reject(new Error(errLine));
@@ -705,56 +762,58 @@ function downloadTrackWithYtDlp(track, job) {
 
 async function runJob(job) {
   job.status = 'running';
-  for (let i = 0; i < job.tracks.length; i++) {
-    if (job.cancelled) break;
-    const track = job.tracks[i];
-    job.currentIndex = i + 1;
+  const concurrency = Math.min(TRACK_CONCURRENCY, job.tracks.length || 1);
 
-    emitJob(job, 'progress', {
-      index: i + 1,
-      total: job.tracks.length,
-      trackId: track.id,
-      title: track.cleanName || track.title,
-      stage: 'Preparando pista…',
-      percent: 4,
-      completed: job.completed.length,
-      failed: job.failed.length,
-    });
+  await runWithConcurrency(
+    job.tracks,
+    concurrency,
+    async (track, i) => {
+      if (job.cancelled) return;
+      const trackIndex = i + 1;
+      emitJobProgress(job, track, trackIndex, 'Preparando pista…', 4);
 
-    try {
-      const { fileName, reused } = await downloadTrackWithYtDlp(track, job);
-      const item = {
-        trackId: track.id,
-        title: track.cleanName || track.title,
-        fileName,
-        reused,
-      };
-      job.completed.push(item);
-      emitJob(job, 'track_done', {
-        ...item,
-        index: i + 1,
-        total: job.tracks.length,
-        completed: job.completed.length,
-        failed: job.failed.length,
-      });
-    } catch (err) {
-      if (job.cancelled) break;
-      job.failed.push({
-        trackId: track.id,
-        title: track.cleanName || track.title,
-        error: err.message || String(err),
-      });
-      emitJob(job, 'track_error', {
-        trackId: track.id,
-        title: track.cleanName || track.title,
-        error: err.message || String(err),
-        index: i + 1,
-        total: job.tracks.length,
-        completed: job.completed.length,
-        failed: job.failed.length,
-      });
-    }
-  }
+      try {
+        const { fileName, reused, meta } = await downloadTrackWithYtDlp(track, trackIndex, job);
+        const item = {
+          trackId: track.id,
+          title: track.cleanName || track.title,
+          fileName,
+          reused,
+          meta,
+        };
+        job.completed.push(item);
+        emitJob(job, 'track_done', {
+          ...item,
+          index: job.completed.length + job.failed.length,
+          trackIndex,
+          total: job.tracks.length,
+          overallPercent: calcJobOverallPercent(job),
+          completed: job.completed.length,
+          failed: job.failed.length,
+        });
+      } catch (err) {
+        if (job.cancelled) return;
+        job.progressByTrack.set(track.id, 100);
+        job.failed.push({
+          trackId: track.id,
+          title: track.cleanName || track.title,
+          error: err.message || String(err),
+        });
+        emitJob(job, 'track_error', {
+          trackId: track.id,
+          title: track.cleanName || track.title,
+          error: err.message || String(err),
+          index: job.completed.length + job.failed.length,
+          trackIndex,
+          total: job.tracks.length,
+          overallPercent: calcJobOverallPercent(job),
+          completed: job.completed.length,
+          failed: job.failed.length,
+        });
+      }
+    },
+    () => job.cancelled,
+  );
 
   job.status = job.cancelled ? 'cancelled' : 'done';
   emitJob(job, job.cancelled ? 'cancelled' : 'done', {
@@ -1008,13 +1067,14 @@ const server = http.createServer(async (req, res) => {
         completed: [],
         failed: [],
         cancelled: false,
-        activeChild: null,
+        activeChildren: new Set(),
+        progressByTrack: new Map(),
         clients: new Set(),
         lastEvent: null,
       };
       jobs.set(jobId, job);
       runJob(job);
-      return sendJson(res, 201, { jobId });
+      return sendJson(res, 201, { jobId, concurrency: Math.min(TRACK_CONCURRENCY, tracks.length) });
     }
 
     // API: Job SSE stream
@@ -1049,9 +1109,10 @@ const server = http.createServer(async (req, res) => {
       const job = jobs.get(cancelMatch[1]);
       if (!job) return sendJson(res, 404, { error: 'Trabajo no encontrado' });
       job.cancelled = true;
-      if (job.activeChild) {
-        try { job.activeChild.kill('SIGTERM'); } catch {}
+      for (const child of job.activeChildren) {
+        try { child.kill('SIGTERM'); } catch {}
       }
+      job.activeChildren.clear();
       return sendJson(res, 200, { ok: true });
     }
 

@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY package.json server.mjs ./
+COPY lib ./lib
 COPY public ./public
 
 RUN mkdir -p /app/.data/downloads && chown -R node:node /app

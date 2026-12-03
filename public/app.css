@@ -336,6 +336,12 @@ h3 {
   background: rgba(255, 255, 255, 0.03);
 }
 
+.ghost-btn.sm {
+  padding: 7px 12px;
+  font-size: 11.5px;
+  font-family: var(--mono);
+}
+
 .ghost-btn:hover { color: var(--tx); border-color: var(--line-strong); }
 .ghost-btn.danger:hover { color: var(--err); border-color: rgba(255, 107, 122, 0.4); }
 
@@ -480,12 +486,77 @@ h3 {
   color: var(--tx2);
 }
 
+.pl-filter-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 10px 5px 12px;
+  margin-bottom: 12px;
+  border-radius: 11px;
+  background: rgba(11, 10, 15, 0.62);
+  border: 1px solid var(--line);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.pl-filter-bar:focus-within {
+  border-color: rgba(255, 94, 58, 0.55);
+  box-shadow: 0 0 0 3px rgba(255, 94, 58, 0.12);
+}
+
+.pl-filter-bar input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--tx);
+  padding: 6px 0;
+  font-size: 13.5px;
+}
+
+.pl-filter-bar input::placeholder {
+  color: var(--tx3);
+}
+
+.pl-filter-bar input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  display: none;
+}
+
+.filter-clear-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--tx2);
+  background: rgba(255, 255, 255, 0.08);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.filter-clear-btn:hover {
+  background: var(--ac);
+  color: #160905;
+}
+
 .pl-hero-controls {
   position: relative;
   z-index: 1;
   display: flex;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.controls-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  margin: 0 2px;
 }
 
 /* Lista de pistas */
@@ -727,6 +798,11 @@ h3 {
 
 .dock-info strong { display: block; font-size: 14px; }
 .dock-info span { font-size: 11.5px; color: var(--tx2); font-family: var(--mono); }
+.dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 /* Toast */
 .toast {
