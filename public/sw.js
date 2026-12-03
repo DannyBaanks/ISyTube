@@ -1,5 +1,5 @@
 const CACHE = 'isytube-shell-1.0.0-dev0000';
-const SHELL = ['./', './index.html', './app.css?v=dev0000', './config.js', './build-info.js', './app.js?v=dev0000', './manifest.webmanifest', './icon.svg'];
+const SHELL = ['./', './index.html', './app.css?v=dev0000', './config.js', './build-info.js', './app.js?v=dev0000', './manifest.webmanifest', './icon.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

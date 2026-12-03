@@ -1,22 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="45%" r="65%">
-      <stop offset="0%" stop-color="#3a1612"/>
-      <stop offset="55%" stop-color="#17111a"/>
-      <stop offset="100%" stop-color="#0b0a0f"/>
+    <radialGradient id="bg" cx="50%" cy="46%" r="65%">
+      <stop offset="0%" stop-color="#261116"/>
+      <stop offset="55%" stop-color="#120d15"/>
+      <stop offset="100%" stop-color="#09080d"/>
     </radialGradient>
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ff5e3a" stop-opacity=".85"/>
-      <stop offset="55%" stop-color="#ff5e3a" stop-opacity=".2"/>
-      <stop offset="100%" stop-color="#ff5e3a" stop-opacity="0"/>
+    <radialGradient id="halo" cx="50%" cy="54%" r="48%">
+      <stop offset="0%" stop-color="#ff4d36" stop-opacity=".42"/>
+      <stop offset="65%" stop-color="#ff3b30" stop-opacity=".1"/>
+      <stop offset="100%" stop-color="#ff3b30" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="yt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff3b30"/>
+      <stop offset="55%" stop-color="#ff5533"/>
+      <stop offset="100%" stop-color="#ff7a3d"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff6a47"/>
+      <stop offset="100%" stop-color="#f5b841"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
   </defs>
-  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
-  <circle cx="64" cy="64" r="44" fill="url(#glow)"/>
-  <circle cx="64" cy="64" r="44" fill="none" stroke="#f5f0e8" stroke-opacity=".28" stroke-width="1.8"/>
-  <circle cx="64" cy="64" r="30" fill="none" stroke="#f5f0e8" stroke-opacity=".16" stroke-width="1.3"/>
-  <circle cx="64" cy="64" r="16" fill="none" stroke="#ff5e3a" stroke-opacity=".45" stroke-width="1.4"/>
-  <path d="M22 64 C 36 38, 50 42, 64 64 C 78 86, 92 90, 106 64" fill="none" stroke="#f5b841" stroke-width="2.6" stroke-linecap="round" opacity=".92"/>
-  <circle cx="64" cy="64" r="5" fill="#ff5e3a"/>
-  <circle cx="64" cy="64" r="2" fill="#fff3e6"/>
+
+  <!-- Fondo oscuro full-bleed (iOS recorta el squircle automáticamente) -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="268" r="215" fill="url(#halo)"/>
+
+  <!-- Trazos de circuito inferiores estilo ISyMCP -->
+  <g stroke="url(#neon)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=".95">
+    <path d="M188 372 L188 410 L146 410"/>
+    <path d="M324 372 L324 410 L366 410"/>
+  </g>
+  <circle cx="136" cy="410" r="14" fill="#ff6a47"/>
+  <circle cx="136" cy="410" r="6" fill="#fff3e6"/>
+  <circle cx="376" cy="410" r="14" fill="#f5b841"/>
+  <circle cx="376" cy="410" r="6" fill="#fff3e6"/>
+
+  <!-- Silueta fusionada: cápsula YouTube + orejas de gato ISyMCP -->
+  <path
+    d="M116 172
+       L102 98 C100 84 114 76 126 84 L196 138
+       L316 138
+       L386 84 C398 76 412 84 410 98 L396 172
+       C416 196 426 226 426 262
+       C426 336 382 374 294 374
+       L218 374
+       C130 374 86 336 86 262
+       C86 226 96 196 116 172 Z"
+    fill="url(#yt)"
+    filter="url(#glow)"
+  />
+
+  <!-- Borde interior sutil para profundidad -->
+  <path
+    d="M126 178
+       L115 112 L188 152 L324 152 L397 112 L386 178
+       C403 199 412 226 412 260
+       C412 325 374 360 294 360
+       L218 360
+       C138 360 100 325 100 260
+       C100 226 109 199 126 178 Z"
+    fill="#100b12"
+    fill-opacity=".34"
+  />
+
+  <!-- Triángulo Play (>) + guion bajo (_) guiño al rostro >_ de ISyMCP -->
+  <path
+    d="M198 206 C198 197 208 192 216 197 L298 248 C305 253 305 263 298 268 L216 319 C208 324 198 319 198 310 Z"
+    fill="#fff7ee"
+  />
+  <rect x="302" y="294" width="52" height="16" rx="8" fill="#ffd25a"/>
 </svg>
