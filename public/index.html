@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./app.css?v=6">
+  <link rel="stylesheet" href="./app.css?v=7">
 </head>
 <body>
   <div class="ambient" aria-hidden="true"></div>
@@ -211,6 +211,69 @@
               <button type="button" class="ghost-btn danger" id="disconnectOAuthBtn">Desconectar</button>
             </div>
           </div>
+
+          <div class="disclaimer-card">
+            <div class="disclaimer-head">
+              <span class="kicker">TRANSPARENCIA Y PRIVACIDAD</span>
+              <h3>¿Por qué aparece «Google no ha verificado esta aplicación»?</h3>
+              <p class="sub">ISyTube es una app independiente y gratuita. Google muestra este aviso la primera vez a cualquier app que pide permiso de lectura de YouTube sin pasar por su verificación comercial. <strong>Tus datos siguen siendo únicamente tuyos y de Google</strong>: no vemos tu contraseña, no guardamos tu correo ni vendemos información.</p>
+            </div>
+
+            <div class="guide-steps">
+              <div class="step-card">
+                <div class="step-head">
+                  <span class="step-num">1</span>
+                  <b>Pulsa «Configuración avanzada»</b>
+                </div>
+                <p class="sub">En la pantalla de advertencia de Google, ignora el botón azul y pulsa el enlace de la izquierda.</p>
+                <div class="mock-win">
+                  <div class="mock-bar"><i></i><span>accounts.google.com/signin/oauth/warning</span></div>
+                  <div class="mock-body">
+                    <div class="mock-title"><span class="mock-warn">!</span> Google no ha verificado esta aplicación</div>
+                    <div class="mock-lines"><span></span><span></span></div>
+                    <div class="mock-row">
+                      <span class="mock-target amber">Configuración avanzada</span>
+                      <span class="mock-blue">VOLVER A UN SITIO SEGURO</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="mock-cap">Ilustración de referencia. La pantalla real de Google puede verse ligeramente distinta.</div>
+              </div>
+
+              <div class="step-card">
+                <div class="step-head">
+                  <span class="step-num">2</span>
+                  <b>Pulsa «Ir a isytube-api.onrender.com (no seguro)»</b>
+                </div>
+                <p class="sub">Se desplegará el enlace abajo. Al aceptarlo autorizas solo lectura (<code>youtube.readonly</code>) y volverás directo a ISyTube.</p>
+                <div class="mock-win">
+                  <div class="mock-bar"><i></i><span>accounts.google.com/signin/oauth/warning</span></div>
+                  <div class="mock-body">
+                    <div class="mock-lines"><span></span><span></span></div>
+                    <div class="mock-row">
+                      <span class="mock-target coral">Ir a isytube-api.onrender.com (no seguro)</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="mock-cap">Solo aparece la primera vez. Puedes revocar el acceso cuando quieras desde Desconectar o tu cuenta de Google.</div>
+              </div>
+            </div>
+
+            <div class="trust-grid">
+              <div class="trust-item">
+                <b>Solo lectura de playlists</b>
+                <span>Únicamente leemos el listado de tus playlists (<code>youtube.readonly</code>). Nunca podemos editar, borrar ni publicar nada en tu canal.</span>
+              </div>
+              <div class="trust-item">
+                <b>Tu info es tuya y de Google</b>
+                <span>Nunca vemos tu contraseña ni guardamos tu historial. La sesión es temporal y privada para tu navegador.</span>
+              </div>
+              <div class="trust-item">
+                <b>Alternativa sin iniciar sesión</b>
+                <span>Cambia tu playlist en YouTube de <em>Privada</em> a <em>No listada</em> y pega el enlace directo en la pestaña YouTube.</span>
+              </div>
+            </div>
+          </div>
         </section>
       </div>
     </main>
@@ -228,6 +291,6 @@
     </button>
   </div>
 
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>
