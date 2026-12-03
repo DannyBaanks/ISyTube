@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./app.css?v=8">
+  <link rel="stylesheet" href="./app.css?v=dev0000">
 </head>
 <body>
   <div class="ambient" aria-hidden="true"></div>
@@ -37,6 +37,14 @@
 
     <main id="stage">
       <div class="container">
+        <div id="updateBanner" class="update-banner" hidden role="region" aria-label="Actualización disponible">
+          <div class="update-tx">
+            <strong id="updateBannerTitle">Nueva versión de ISyTube lista</strong>
+            <span id="updateBannerSub">Pulsa para cargar la última build</span>
+          </div>
+          <button type="button" class="cta-btn sm" id="applyUpdateBannerBtn">Actualizar ahora</button>
+        </div>
+
         <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
 
         <!-- TAB: YOUTUBE -->
@@ -274,6 +282,20 @@
               </div>
             </div>
           </div>
+
+          <div class="panel-card update-panel">
+            <div class="panel-row" style="margin-bottom:12px">
+              <div>
+                <h3>Versión de ISyTube</h3>
+                <p class="sub" id="buildVersionText">Comprobando build…</p>
+              </div>
+              <span class="status-pill" id="buildStatusPill">—</span>
+            </div>
+            <div class="oauth-actions">
+              <button type="button" class="chip-btn primary" id="checkUpdateBtn">Buscar actualización</button>
+              <button type="button" class="cta-btn sm" id="applyUpdateBtn" hidden>Actualizar ahora</button>
+            </div>
+          </div>
         </section>
       </div>
     </main>
@@ -291,6 +313,6 @@
     </button>
   </div>
 
-  <script type="module" src="./app.js?v=8"></script>
+  <script type="module" src="./app.js?v=dev0000"></script>
 </body>
 </html>

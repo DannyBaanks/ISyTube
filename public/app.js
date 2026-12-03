@@ -1,4 +1,5 @@
 import { DEFAULT_API_BASE } from './config.js';
+import { BUILD } from './build-info.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -478,10 +479,102 @@ $('#disconnectOAuthBtn').addEventListener('click', async () => {
   }
 });
 
-// Boot
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+// ---------------------------------------------------------------------------
+// Actualización de build (estilo ISyMusic: build.json probe + recarga limpia)
+// ---------------------------------------------------------------------------
+
+let swReg = null;
+let lastProbeAt = 0;
+
+function renderBuildInfo(remote = null) {
+  const txt = $('#buildVersionText');
+  const pill = $('#buildStatusPill');
+  const applyBtn = $('#applyUpdateBtn');
+  const banner = $('#updateBanner');
+  if (!txt || !pill) return;
+
+  const hasUpdate = Boolean(remote && remote.short && remote.short !== BUILD.short);
+  if (hasUpdate) {
+    txt.textContent = `Instalada v${BUILD.version} (${BUILD.short}) · Nueva build disponible: ${remote.short}`;
+    pill.textContent = 'Nueva build';
+    pill.className = 'status-pill ok';
+    applyBtn.hidden = false;
+    banner.hidden = false;
+    $('#updateBannerTitle').textContent = `Nueva versión de ISyTube (${remote.short})`;
+    $('#updateBannerSub').textContent = `Actualizando desde ${BUILD.short}`;
+  } else {
+    txt.textContent = `v${BUILD.version} · build ${BUILD.short}`;
+    pill.textContent = 'Al día';
+    pill.className = 'status-pill';
+    applyBtn.hidden = true;
+    banner.hidden = true;
+  }
 }
+
+async function checkForUpdate(manual = false) {
+  const now = Date.now();
+  if (!manual && now - lastProbeAt < 60_000) return;
+  lastProbeAt = now;
+
+  const btn = $('#checkUpdateBtn');
+  if (manual && btn) {
+    btn.disabled = true;
+    btn.textContent = 'Buscando…';
+  }
+  try {
+    const res = await fetch(`./build.json?probe=${now}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const remote = await res.json();
+    renderBuildInfo(remote);
+    if (manual) {
+      if (remote.short && remote.short !== BUILD.short) {
+        showToast(`Nueva build disponible (${remote.short}). Pulsa Actualizar ahora.`, 'ok');
+      } else {
+        showToast(`Ya tienes la última versión (${BUILD.short}).`, 'ok');
+      }
+    }
+  } catch (err) {
+    if (manual) showToast(`No se pudo comprobar actualizaciones: ${err.message}`, 'err');
+  } finally {
+    if (manual && btn) {
+      btn.disabled = false;
+      btn.textContent = 'Buscar actualización';
+    }
+  }
+}
+
+async function applyUpdateNow() {
+  showToast('Actualizando ISyTube…');
+  try {
+    if (swReg) {
+      await swReg.update().catch(() => {});
+      if (swReg.waiting) swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch {}
+  location.reload();
+}
+
+$('#checkUpdateBtn')?.addEventListener('click', () => checkForUpdate(true));
+$('#applyUpdateBtn')?.addEventListener('click', applyUpdateNow);
+$('#applyUpdateBannerBtn')?.addEventListener('click', applyUpdateNow);
+
+// Boot
+renderBuildInfo();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    swReg = reg;
+  }).catch(() => {});
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkForUpdate(false);
+});
+checkForUpdate(false);
 
 const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
 if (hashParams.get('oauth') === 'ok' && hashParams.get('session')) {

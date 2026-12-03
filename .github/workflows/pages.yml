@@ -24,6 +24,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Stamp build SHA
+        run: node scripts/stamp-build.mjs
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
