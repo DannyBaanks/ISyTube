@@ -101,8 +101,34 @@ if (process.env.YTDLP_COOKIES_B64) {
   }
 }
 
-function ytdlpCookieArgs() {
-  return fs.existsSync(COOKIES_FILE) ? ['--cookies', COOKIES_FILE] : [];
+function ytdlpBaseArgs() {
+  const args = ['--js-runtimes', 'node'];
+  if (fs.existsSync(COOKIES_FILE)) {
+    args.push('--cookies', COOKIES_FILE);
+  } else {
+    args.push('--extractor-args', 'youtube:player_client=tv_embedded,android_vr,web');
+  }
+  return args;
+}
+
+function extractVideoId(input) {
+  try {
+    const u = new URL(input);
+    if (u.hostname === 'youtu.be') return u.pathname.replace(/^\/+/, '').split('/')[0] || null;
+    if (u.searchParams.get('v')) return u.searchParams.get('v');
+    const m = u.pathname.match(/^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})/);
+    if (m) return m[1];
+  } catch {}
+  return null;
+}
+
+function formatYtDlpError(stderr, code) {
+  const lines = String(stderr || '').trim().split('\n').filter(Boolean);
+  const errLine = [...lines].reverse().find((l) => /ERROR:/i.test(l)) || lines[lines.length - 1] || `yt-dlp salió con código ${code}`;
+  if (/not a bot|Sign in to confirm/i.test(errLine)) {
+    return 'YouTube bloqueó esta IP de servidor (anti-bot). Configura YTDLP_COOKIES_B64 en Render o usa el servidor en local.';
+  }
+  return errLine.replace(/^ERROR:\s*/i, '');
 }
 
 // ---------------------------------------------------------------------------
@@ -467,20 +493,41 @@ async function resolveWithYtDlp(input) {
 
   const { code, stdout, stderr } = await execCollect(
     YTDLP_BIN,
-    [...ytdlpCookieArgs(), '--flat-playlist', '-J', '--no-warnings', '--ignore-errors', target],
+    [...ytdlpBaseArgs(), '--flat-playlist', '-J', '--no-warnings', '--ignore-errors', target],
     60000,
   );
 
-  if (code !== 0 && !stdout.trim()) {
-    const line = stderr.trim().split('\n').pop() || `yt-dlp salió con código ${code}`;
-    throw new Error(line);
+  let data = null;
+  if (stdout.trim()) {
+    try {
+      data = JSON.parse(stdout);
+    } catch {
+      data = null;
+    }
   }
 
-  let data;
-  try {
-    data = JSON.parse(stdout);
-  } catch {
-    throw new Error('No se pudo interpretar la respuesta de yt-dlp.');
+  // Fallback oEmbed para videos individuales si yt-dlp devolvió null en IP de datacenter
+  if (!data || typeof data !== 'object') {
+    const vid = isUrl && !/[?&]list=/.test(q) ? extractVideoId(q) : null;
+    if (vid) {
+      try {
+        const oe = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${vid}`)}&format=json`);
+        if (oe.ok) {
+          const meta = await oe.json();
+          data = {
+            id: vid,
+            title: meta.title || 'Video de YouTube',
+            channel: meta.author_name || '',
+            thumbnail: meta.thumbnail_url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+            webpage_url: `https://www.youtube.com/watch?v=${vid}`,
+          };
+        }
+      } catch {}
+    }
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new Error(formatYtDlpError(stderr, code));
   }
 
   const downloadedIndex = await readDownloadedIndex();
@@ -563,7 +610,7 @@ function downloadTrackWithYtDlp(track, job) {
     const outTemplate = path.join(DOWNLOADS_DIR, `${stem}.%(ext)s`);
 
     const args = [
-      ...ytdlpCookieArgs(),
+      ...ytdlpBaseArgs(),
       '-f', 'bestaudio[ext=m4a]/bestaudio/best',
       '--extract-audio',
       '--audio-format', 'm4a',
@@ -642,7 +689,7 @@ function downloadTrackWithYtDlp(track, job) {
         await writeDownloadedIndex(idxMap);
         return resolve({ fileName: finalName, reused: false });
       }
-      const errLine = stderrBuf.trim().split('\n').pop() || `yt-dlp salió con código ${code}`;
+      const errLine = formatYtDlpError(stderrBuf, code);
       reject(new Error(errLine));
     });
   });
