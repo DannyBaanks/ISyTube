@@ -7,10 +7,13 @@ const API_BASE = location.hostname.endsWith('.github.io')
   ? (DEFAULT_API_BASE || '').trim().replace(/\/+$/, '')
   : '';
 
+const SESSION_KEY = 'isytube.ytSession';
+
 const state = {
   tab: 'youtube',
   mode: 'link',
-  oauth: { configured: false, connected: false, redirectUri: '' },
+  ytSession: localStorage.getItem(SESSION_KEY) || '',
+  oauth: { configured: false, connected: false },
   playlists: [],
   current: null,       // { title, kind, total, entries }
   onlyMusic: false,
@@ -34,10 +37,9 @@ function showToast(msg, kind = '') {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(apiUrl(path), {
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-    ...opts,
-  });
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (state.ytSession) headers['X-YT-Session'] = state.ytSession;
+  const res = await fetch(apiUrl(path), { ...opts, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
@@ -102,29 +104,19 @@ async function refreshHealth() {
 }
 
 function renderAccountState() {
-  const { configured, connected, redirectUri } = state.oauth;
-  $('#redirectUriCode').textContent = redirectUri || `${location.origin}/api/oauth/callback`;
+  const { connected } = state.oauth;
   $('#oauthDot').hidden = !connected;
 
-  const pill = $('#oauthStatusPill');
   if (connected) {
-    pill.textContent = 'Conectado';
-    pill.className = 'status-pill ok';
-    $('#oauthStatusText').textContent = 'Tu cuenta de Google está lista para leer playlists privadas y Me gusta.';
+    $('#oauthTitle').textContent = 'YouTube conectado';
+    $('#oauthStatusText').textContent = 'Tu cuenta de Google está conectada. Ya puedes explorar tus playlists privadas y Me gusta.';
     $('#oauthConnectedBar').hidden = false;
     $('#oauthConnectBar').hidden = true;
-  } else if (configured) {
-    pill.textContent = 'Listo para conectar';
-    pill.className = 'status-pill';
-    $('#oauthStatusText').textContent = 'Credenciales guardadas. Pulsa Conectar con Google para autorizar.';
+  } else {
+    $('#oauthTitle').textContent = 'Conecta tu cuenta de YouTube';
+    $('#oauthStatusText').textContent = 'Inicia sesión con Google para traer tus playlists privadas, Me gusta de YouTube Music y Videos que me gustan. Solo pedimos permiso de lectura.';
     $('#oauthConnectedBar').hidden = true;
     $('#oauthConnectBar').hidden = false;
-  } else {
-    pill.textContent = 'Opcional';
-    pill.className = 'status-pill';
-    $('#oauthStatusText').textContent = 'No configurado. Puedes descargar cualquier playlist pública sin cuenta.';
-    $('#oauthConnectedBar').hidden = true;
-    $('#oauthConnectBar').hidden = true;
   }
 }
 
@@ -452,7 +444,18 @@ $('#downloadsList').addEventListener('click', async (ev) => {
   }
 });
 
-$('#goAccountBtn').addEventListener('click', () => setTab('account'));
+async function startYouTubeLogin() {
+  try {
+    const returnTo = `${location.origin}${location.pathname}`;
+    const { authUrl } = await api(`/api/oauth/start?returnTo=${encodeURIComponent(returnTo)}`);
+    location.href = authUrl;
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+}
+
+$('#mineConnectBtn').addEventListener('click', startYouTubeLogin);
+$('#connectGoogleBtn').addEventListener('click', startYouTubeLogin);
 $('#openMineBtn').addEventListener('click', () => { setTab('youtube'); setMode('mine'); });
 $('#refreshPlaylistsBtn').addEventListener('click', loadUserPlaylists);
 
@@ -462,60 +465,13 @@ $('#playlistsGrid').addEventListener('click', (ev) => {
   openOAuthPlaylist(card.dataset.plId, card.dataset.plTitle);
 });
 
-$('#copyRedirectBtn').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText($('#redirectUriCode').textContent);
-    showToast('URI de redirección copiado', 'ok');
-  } catch {}
-});
-
-$('#oauthJsonFile').addEventListener('change', async (ev) => {
-  const file = ev.target.files?.[0];
-  if (!file) return;
-  try {
-    const rawJson = await file.text();
-    await api('/api/oauth/config', { method: 'POST', body: JSON.stringify({ rawJson }) });
-    showToast('Credenciales importadas. Ahora pulsa Conectar con Google.', 'ok');
-    await refreshHealth();
-  } catch (err) {
-    showToast(err.message, 'err');
-  }
-  ev.target.value = '';
-});
-
-$('#oauthManualForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    await api('/api/oauth/config', {
-      method: 'POST',
-      body: JSON.stringify({
-        clientId: $('#clientIdInput').value.trim(),
-        clientSecret: $('#clientSecretInput').value.trim(),
-      }),
-    });
-    $('#clientSecretInput').value = '';
-    showToast('Credenciales guardadas.', 'ok');
-    await refreshHealth();
-  } catch (err) {
-    showToast(err.message, 'err');
-  }
-});
-
-$('#connectGoogleBtn').addEventListener('click', async () => {
-  try {
-    const returnTo = `${location.origin}${location.pathname}`;
-    const { authUrl } = await api(`/api/oauth/start?returnTo=${encodeURIComponent(returnTo)}`);
-    location.href = authUrl;
-  } catch (err) {
-    showToast(err.message, 'err');
-  }
-});
-
 $('#disconnectOAuthBtn').addEventListener('click', async () => {
   try {
     await api('/api/oauth/disconnect', { method: 'POST' });
+    state.ytSession = '';
+    localStorage.removeItem(SESSION_KEY);
     state.playlists = [];
-    showToast('Cuenta de Google desconectada.', 'ok');
+    showToast('Cuenta de YouTube desconectada.', 'ok');
     await refreshHealth();
   } catch (err) {
     showToast(err.message, 'err');
@@ -527,13 +483,15 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
-const params = new URLSearchParams(location.search);
-if (params.get('oauth') === 'ok') {
+const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+if (hashParams.get('oauth') === 'ok' && hashParams.get('session')) {
+  state.ytSession = hashParams.get('session');
+  localStorage.setItem(SESSION_KEY, state.ytSession);
   history.replaceState({}, '', location.pathname);
-  showToast('Cuenta de Google conectada. Ya puedes abrir Mis Playlists.', 'ok');
+  showToast('Cuenta de YouTube conectada. Ya puedes abrir Mis Playlists.', 'ok');
   setMode('mine');
-} else if (params.get('oauth') === 'error') {
-  const msg = params.get('msg') || 'Error en autenticación con Google';
+} else if (hashParams.get('oauth') === 'error') {
+  const msg = hashParams.get('msg') || 'Error al iniciar sesión con Google';
   history.replaceState({}, '', location.pathname);
   showToast(msg, 'err');
 }

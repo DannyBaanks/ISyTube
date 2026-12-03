@@ -46,7 +46,7 @@ function applyCors(req, res) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-YT-Session');
   }
 }
 
@@ -280,22 +280,35 @@ function parseIsoDuration(iso) {
 }
 
 // ---------------------------------------------------------------------------
-// OAuth2 PKCE + YouTube Data API v3 (Opcional)
+// OAuth2 PKCE + YouTube Data API v3 (Opcional, por sesión de usuario)
+// Configurado del lado del servidor con GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET
+// (o .data/oauth.json en local).
 // ---------------------------------------------------------------------------
 
-const pendingOAuth = new Map(); // state -> { verifier, redirectUri, createdAt }
+const pendingOAuth = new Map(); // state -> { verifier, redirectUri, returnTo, createdAt }
+const oauthSessions = new Map(); // sessionId -> { refreshToken, accessToken, expiresAt, createdAt }
 
-async function readOAuthConfig() {
+async function getOAuthClientCreds() {
+  const envId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const envSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  if (envId) return { clientId: envId, clientSecret: envSecret };
   try {
     const raw = await fsp.readFile(OAUTH_FILE, 'utf8');
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    return {
+      clientId: String(parsed.clientId || '').trim(),
+      clientSecret: String(parsed.clientSecret || '').trim(),
+    };
   } catch {
-    return { clientId: '', clientSecret: '', refreshToken: null };
+    return { clientId: '', clientSecret: '' };
   }
 }
 
-async function writeOAuthConfig(cfg) {
-  await fsp.writeFile(OAUTH_FILE, JSON.stringify(cfg, null, 2), { mode: 0o600 });
+function getSessionFromReq(req) {
+  const sid = String(req.headers['x-yt-session'] || '').trim();
+  if (!sid) return null;
+  const sess = oauthSessions.get(sid);
+  return sess ? { sid, ...sess } : null;
 }
 
 function getPublicOrigin(req) {
@@ -304,32 +317,22 @@ function getPublicOrigin(req) {
   return `${proto}://${host}`;
 }
 
-function parseClientSecretInput(body) {
-  if (body.rawJson) {
-    const parsed = JSON.parse(body.rawJson);
-    const block = parsed.web || parsed.installed || parsed;
-    const clientId = String(block.client_id || block.clientId || '').trim();
-    const clientSecret = String(block.client_secret || block.clientSecret || '').trim();
-    if (!clientId) throw new Error('El JSON no contiene client_id.');
-    return { clientId, clientSecret };
+async function getAccessToken(req) {
+  const sess = getSessionFromReq(req);
+  if (!sess) throw new Error('Conecta tu cuenta de YouTube primero.');
+  if (sess.accessToken && sess.expiresAt && Date.now() < sess.expiresAt - 60_000) {
+    return sess.accessToken;
   }
-  const clientId = String(body.clientId || '').trim();
-  const clientSecret = String(body.clientSecret || '').trim();
-  if (!clientId) throw new Error('Ingresa un Client ID válido.');
-  return { clientId, clientSecret };
-}
-
-async function getAccessToken() {
-  const cfg = await readOAuthConfig();
-  if (!cfg.clientId || !cfg.refreshToken) {
-    throw new Error('No hay sesión de Google conectada.');
+  const { clientId, clientSecret } = await getOAuthClientCreds();
+  if (!clientId || !sess.refreshToken) {
+    throw new Error('Tu sesión de YouTube expiró. Vuelve a conectar.');
   }
   const params = new URLSearchParams({
-    client_id: cfg.clientId,
+    client_id: clientId,
     grant_type: 'refresh_token',
-    refresh_token: cfg.refreshToken,
+    refresh_token: sess.refreshToken,
   });
-  if (cfg.clientSecret) params.set('client_secret', cfg.clientSecret);
+  if (clientSecret) params.set('client_secret', clientSecret);
 
   const res = await fetch(OAUTH_TOKEN_URL, {
     method: 'POST',
@@ -338,7 +341,12 @@ async function getAccessToken() {
   });
   const data = await res.json();
   if (!res.ok || !data.access_token) {
-    throw new Error(data.error_description || data.error || 'No se pudo renovar el token de Google.');
+    throw new Error('Tu sesión de YouTube expiró. Vuelve a conectar.');
+  }
+  const stored = oauthSessions.get(sess.sid);
+  if (stored) {
+    stored.accessToken = data.access_token;
+    stored.expiresAt = Date.now() + Number(data.expires_in || 3600) * 1000;
   }
   return data.access_token;
 }
@@ -359,8 +367,8 @@ async function ytApiFetch(endpoint, params, token) {
   return data;
 }
 
-async function listUserPlaylistsOAuth() {
-  const token = await getAccessToken();
+async function listUserPlaylistsOAuth(req) {
+  const token = await getAccessToken(req);
   const list = [
     { id: 'LM', title: 'Me gusta (YouTube Music)', itemCount: null, privacy: 'private', special: true },
     { id: 'LL', title: 'Videos que me gustan', itemCount: null, privacy: 'private', special: true },
@@ -391,8 +399,8 @@ async function listUserPlaylistsOAuth() {
   return list;
 }
 
-async function listPlaylistItemsOAuth(playlistId, fallbackTitle = 'Playlist') {
-  const token = await getAccessToken();
+async function listPlaylistItemsOAuth(req, playlistId, fallbackTitle = 'Playlist') {
+  const token = await getAccessToken(req);
   const rawItems = [];
   let pageToken = null;
 
@@ -831,14 +839,15 @@ const server = http.createServer(async (req, res) => {
 
     // API: Health
     if (req.method === 'GET' && pathname === '/api/health') {
-      const cfg = await readOAuthConfig();
+      const { clientId } = await getOAuthClientCreds();
+      const sess = getSessionFromReq(req);
       return sendJson(res, 200, {
         ok: true,
         ytdlp: YTDLP_BIN,
         ffmpeg: FFMPEG_BIN,
         oauth: {
-          configured: Boolean(cfg.clientId),
-          connected: Boolean(cfg.clientId && cfg.refreshToken),
+          configured: Boolean(clientId),
+          connected: Boolean(clientId && sess),
         },
         redirectUri: `${getPublicOrigin(req)}/api/oauth/callback`,
       });
@@ -853,35 +862,19 @@ const server = http.createServer(async (req, res) => {
 
     // API: OAuth status
     if (req.method === 'GET' && pathname === '/api/oauth/status') {
-      const cfg = await readOAuthConfig();
+      const { clientId } = await getOAuthClientCreds();
+      const sess = getSessionFromReq(req);
       return sendJson(res, 200, {
-        configured: Boolean(cfg.clientId),
-        connected: Boolean(cfg.clientId && cfg.refreshToken),
-        redirectUri: `${getPublicOrigin(req)}/api/oauth/callback`,
-      });
-    }
-
-    // API: OAuth save config
-    if (req.method === 'POST' && pathname === '/api/oauth/config') {
-      const body = await readJsonBody(req);
-      const { clientId, clientSecret } = parseClientSecretInput(body);
-      const prev = await readOAuthConfig();
-      await writeOAuthConfig({
-        clientId,
-        clientSecret,
-        refreshToken: prev.clientId === clientId ? prev.refreshToken : null,
-      });
-      return sendJson(res, 200, {
-        configured: true,
-        connected: Boolean(prev.clientId === clientId && prev.refreshToken),
+        configured: Boolean(clientId),
+        connected: Boolean(clientId && sess),
       });
     }
 
     // API: OAuth start PKCE
     if (req.method === 'GET' && pathname === '/api/oauth/start') {
-      const cfg = await readOAuthConfig();
-      if (!cfg.clientId) {
-        return sendJson(res, 400, { error: 'Primero guarda tus credenciales de Google OAuth.' });
+      const { clientId } = await getOAuthClientCreds();
+      if (!clientId) {
+        return sendJson(res, 503, { error: 'El inicio de sesión con YouTube aún no está activado en el servidor.' });
       }
       const state = crypto.randomBytes(16).toString('hex');
       const verifier = crypto.randomBytes(32).toString('base64url');
@@ -890,13 +883,12 @@ const server = http.createServer(async (req, res) => {
       const returnTo = safeReturnTo(url.searchParams.get('returnTo'));
 
       pendingOAuth.set(state, { verifier, redirectUri, returnTo, createdAt: Date.now() });
-      // Limpiar estados viejos (>15 min)
       for (const [k, v] of pendingOAuth) {
         if (Date.now() - v.createdAt > 15 * 60 * 1000) pendingOAuth.delete(k);
       }
 
       const authUrl = new URL(OAUTH_AUTHORIZE_URL);
-      authUrl.searchParams.set('client_id', cfg.clientId);
+      authUrl.searchParams.set('client_id', clientId);
       authUrl.searchParams.set('redirect_uri', redirectUri);
       authUrl.searchParams.set('response_type', 'code');
       authUrl.searchParams.set('scope', OAUTH_SCOPE);
@@ -906,7 +898,7 @@ const server = http.createServer(async (req, res) => {
       authUrl.searchParams.set('code_challenge_method', 'S256');
       authUrl.searchParams.set('state', state);
 
-      return sendJson(res, 200, { authUrl: authUrl.toString(), redirectUri });
+      return sendJson(res, 200, { authUrl: authUrl.toString() });
     }
 
     // API: OAuth callback
@@ -918,24 +910,24 @@ const server = http.createServer(async (req, res) => {
       const pending = state && pendingOAuth.get(state);
       const back = pending?.returnTo || '/';
       if (error) {
-        res.writeHead(302, { Location: `${back}?oauth=error&msg=${encodeURIComponent(error)}` });
+        res.writeHead(302, { Location: `${back}#oauth=error&msg=${encodeURIComponent(error)}` });
         return res.end();
       }
       if (!pending || !code) {
-        res.writeHead(302, { Location: `${back}?oauth=error&msg=Estado+OAuth+inválido` });
+        res.writeHead(302, { Location: `${back}#oauth=error&msg=Estado+OAuth+inválido` });
         return res.end();
       }
       pendingOAuth.delete(state);
 
-      const cfg = await readOAuthConfig();
+      const { clientId, clientSecret } = await getOAuthClientCreds();
       const params = new URLSearchParams({
-        client_id: cfg.clientId,
+        client_id: clientId,
         code,
         code_verifier: pending.verifier,
         grant_type: 'authorization_code',
         redirect_uri: pending.redirectUri,
       });
-      if (cfg.clientSecret) params.set('client_secret', cfg.clientSecret);
+      if (clientSecret) params.set('client_secret', clientSecret);
 
       const tokenRes = await fetch(OAUTH_TOKEN_URL, {
         method: 'POST',
@@ -943,32 +935,42 @@ const server = http.createServer(async (req, res) => {
         body: params,
       });
       const tokenData = await tokenRes.json();
-      if (!tokenRes.ok || !tokenData.refresh_token) {
-        const msg = tokenData.error_description || tokenData.error || 'Google no devolvió refresh_token.';
-        res.writeHead(302, { Location: `${back}?oauth=error&msg=${encodeURIComponent(msg)}` });
+      if (!tokenRes.ok || !tokenData.access_token) {
+        const msg = tokenData.error_description || tokenData.error || 'Google no completó el inicio de sesión.';
+        res.writeHead(302, { Location: `${back}#oauth=error&msg=${encodeURIComponent(msg)}` });
         return res.end();
       }
 
-      await writeOAuthConfig({ ...cfg, refreshToken: tokenData.refresh_token });
-      res.writeHead(302, { Location: `${back}?oauth=ok` });
+      const sid = crypto.randomBytes(24).toString('base64url');
+      oauthSessions.set(sid, {
+        accessToken: tokenData.access_token,
+        refreshToken: tokenData.refresh_token || null,
+        expiresAt: Date.now() + Number(tokenData.expires_in || 3600) * 1000,
+        createdAt: Date.now(),
+      });
+      res.writeHead(302, { Location: `${back}#oauth=ok&session=${encodeURIComponent(sid)}` });
       return res.end();
     }
 
     // API: OAuth disconnect
     if (req.method === 'POST' && pathname === '/api/oauth/disconnect') {
-      const cfg = await readOAuthConfig();
-      if (cfg.refreshToken) {
-        try {
-          await fetch(`${OAUTH_REVOKE_URL}?token=${encodeURIComponent(cfg.refreshToken)}`, { method: 'POST' });
-        } catch {}
+      const sess = getSessionFromReq(req);
+      if (sess) {
+        const tokenToRevoke = sess.refreshToken || sess.accessToken;
+        if (tokenToRevoke) {
+          try {
+            await fetch(`${OAUTH_REVOKE_URL}?token=${encodeURIComponent(tokenToRevoke)}`, { method: 'POST' });
+          } catch {}
+        }
+        oauthSessions.delete(sess.sid);
       }
-      await writeOAuthConfig({ ...cfg, refreshToken: null });
-      return sendJson(res, 200, { configured: Boolean(cfg.clientId), connected: false });
+      const { clientId } = await getOAuthClientCreds();
+      return sendJson(res, 200, { configured: Boolean(clientId), connected: false });
     }
 
     // API: OAuth playlists
     if (req.method === 'GET' && pathname === '/api/oauth/playlists') {
-      const playlists = await listUserPlaylistsOAuth();
+      const playlists = await listUserPlaylistsOAuth(req);
       return sendJson(res, 200, { playlists });
     }
 
@@ -977,7 +979,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && plMatch) {
       const playlistId = decodeURIComponent(plMatch[1]);
       const title = url.searchParams.get('title') || 'Playlist';
-      const info = await listPlaylistItemsOAuth(playlistId, title);
+      const info = await listPlaylistItemsOAuth(req, playlistId, title);
       return sendJson(res, 200, info);
     }
 

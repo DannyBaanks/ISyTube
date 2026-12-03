@@ -66,10 +66,10 @@
                 <img src="./icon.svg" alt="" width="56" height="56">
               </div>
               <h2>Playlists privadas y Me gusta</h2>
-              <p>Conecta tu cuenta de Google (opcional) para cargar tus playlists privadas, <em>Me gusta</em> de YouTube Music y <em>Videos que me gustan</em>.</p>
-              <button type="button" class="cta-btn" id="goAccountBtn">
+              <p>Inicia sesión con tu cuenta de Google para ver tus playlists privadas, <em>Me gusta</em> de YouTube Music y <em>Videos que me gustan</em>.</p>
+              <button type="button" class="cta-btn" id="mineConnectBtn">
                 <svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
-                <span>Configurar Google OAuth</span>
+                <span>Conectar con YouTube</span>
               </button>
             </div>
 
@@ -185,55 +185,31 @@
           <div id="downloadsList" class="tracks-list"></div>
         </section>
 
-        <!-- TAB: CUENTA (OAUTH OPCIONAL) -->
+        <!-- TAB: CUENTA (GOOGLE / YOUTUBE OPCIONAL) -->
         <section id="tab-account" class="view" hidden>
           <header class="view-head">
-            <div class="kicker">OPCIONAL · GOOGLE OAUTH2 PKCE</div>
+            <div class="kicker">OPCIONAL · TU CUENTA DE YOUTUBE</div>
             <h1>Cuenta</h1>
           </header>
 
-          <div class="panel-card">
-            <div class="panel-row">
-              <div>
-                <h3>Estado de conexión</h3>
-                <p class="sub" id="oauthStatusText">Comprobando…</p>
-              </div>
-              <span class="status-pill" id="oauthStatusPill">—</span>
+          <div class="chamber-card compact">
+            <div class="chamber-emblem small">
+              <img src="./icon.svg" alt="" width="56" height="56">
+            </div>
+            <h2 id="oauthTitle">Conecta tu cuenta de YouTube</h2>
+            <p id="oauthStatusText">Inicia sesión con Google para traer tus playlists privadas, <em>Me gusta</em> de YouTube Music y <em>Videos que me gustan</em>. Solo pedimos permiso de lectura.</p>
+
+            <div class="oauth-actions" id="oauthConnectBar" style="justify-content:center">
+              <button type="button" class="cta-btn" id="connectGoogleBtn">
+                <svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
+                <span>Conectar con YouTube</span>
+              </button>
             </div>
 
-            <div class="oauth-actions" id="oauthConnectedBar" hidden>
+            <div class="oauth-actions" id="oauthConnectedBar" style="justify-content:center" hidden>
               <button type="button" class="cta-btn" id="openMineBtn">Abrir mis playlists</button>
               <button type="button" class="ghost-btn danger" id="disconnectOAuthBtn">Desconectar</button>
             </div>
-
-            <div id="oauthConnectBar" hidden>
-              <button type="button" class="cta-btn" id="connectGoogleBtn">
-                <svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
-                <span>Conectar con Google</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="panel-card">
-            <h3>Credenciales de Google Cloud</h3>
-            <p class="sub">Necesarias solo si quieres acceder a tus playlists privadas o <em>Me gusta</em>. Agrega este URI de redirección autorizado en tu cliente OAuth de tipo <strong>Aplicación web</strong>:</p>
-            <div class="copy-box">
-              <code id="redirectUriCode">—</code>
-              <button type="button" class="chip-btn" id="copyRedirectBtn">Copiar</button>
-            </div>
-
-            <label class="file-drop">
-              <input type="file" id="oauthJsonFile" accept=".json,application/json" hidden>
-              <span>Importar archivo <code>client_secret_*.json</code></span>
-            </label>
-
-            <div class="divider"><span>o ingrésalo manualmente</span></div>
-
-            <form id="oauthManualForm" class="stack-form">
-              <input id="clientIdInput" type="text" placeholder="Client ID (…apps.googleusercontent.com)" required>
-              <input id="clientSecretInput" type="password" placeholder="Client Secret (opcional si PKCE público)">
-              <button type="submit" class="chip-btn primary">Guardar credenciales</button>
-            </form>
           </div>
         </section>
       </div>

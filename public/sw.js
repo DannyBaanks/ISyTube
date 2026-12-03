@@ -1,4 +1,4 @@
-const CACHE = 'isytube-shell-v4';
+const CACHE = 'isytube-shell-v5';
 const SHELL = ['./', './index.html', './app.css', './config.js', './app.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (e) => {
