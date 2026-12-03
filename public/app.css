@@ -29,6 +29,8 @@
 html, body {
   margin: 0;
   min-height: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--tx);
   font: 15px/1.42 var(--sans);
@@ -137,6 +139,9 @@ code { font-family: var(--mono); font-size: 0.88em; }
 
 #stage {
   flex: 1;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
   margin-left: var(--rail-w);
   padding: calc(var(--st) + 36px) 28px 130px;
 }
@@ -801,11 +806,19 @@ h3 {
   color: var(--tx3);
 }
 
+.mock-bar span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .mock-bar i {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: rgba(244, 239, 230, 0.25);
+  flex: none;
 }
 
 .mock-body { padding: 16px; }
@@ -857,6 +870,8 @@ h3 {
 
 .mock-target {
   display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 6px 12px;
   border-radius: 8px;
   font-size: 12.5px;
@@ -946,4 +961,7 @@ h3 {
     bottom: calc(var(--nav-h) + max(8px, var(--sb)) + 10px);
   }
   .chamber-card { padding: 34px 18px 30px; }
+  .disclaimer-card { padding: 16px; }
+  .step-card { padding: 13px; }
+  .mock-body { padding: 12px; }
 }
