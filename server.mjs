@@ -20,13 +20,20 @@ const DOWNLOADS_DIR = path.join(DATA_DIR, 'downloads');
 const OAUTH_FILE = path.join(DATA_DIR, 'oauth.json');
 const INDEX_FILE = path.join(DATA_DIR, 'downloaded-index.json');
 
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const PORT = Number(process.env.PORT) || 8742;
-const EXTRA_ORIGIN = (process.env.ALLOW_ORIGIN || '').trim();
+const EXTRA_ORIGINS = (process.env.ALLOW_ORIGIN || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const DOWNLOAD_TTL_MIN = Number(process.env.DOWNLOAD_TTL_MIN ?? 30);
+const MAX_ACTIVE_JOBS = Number(process.env.MAX_ACTIVE_JOBS) || 3;
+const MAX_BATCH_TRACKS = Number(process.env.MAX_BATCH_TRACKS) || 60;
+const COOKIES_FILE = path.join(DATA_DIR, 'cookies.txt');
 
 function isAllowedOrigin(origin) {
   if (!origin) return false;
-  if (EXTRA_ORIGIN && origin === EXTRA_ORIGIN) return true;
+  if (EXTRA_ORIGINS.includes('*') || EXTRA_ORIGINS.includes(origin)) return true;
   if (origin === 'https://dannybaanks.github.io') return true;
   if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) return true;
   if (/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(:\d+)?$/i.test(origin)) return true;
@@ -83,6 +90,20 @@ const UNAVAILABLE_TITLES = new Set([
 ]);
 
 await fsp.mkdir(DOWNLOADS_DIR, { recursive: true });
+
+// Soporte opcional de cookies.txt en la nube (YTDLP_COOKIES_B64) para evitar bloqueos anti-bot en datacenter
+if (process.env.YTDLP_COOKIES_B64) {
+  try {
+    const decoded = Buffer.from(process.env.YTDLP_COOKIES_B64.trim(), 'base64');
+    await fsp.writeFile(COOKIES_FILE, decoded, { mode: 0o600 });
+  } catch (err) {
+    console.warn('No se pudo decodificar YTDLP_COOKIES_B64:', err.message);
+  }
+}
+
+function ytdlpCookieArgs() {
+  return fs.existsSync(COOKIES_FILE) ? ['--cookies', COOKIES_FILE] : [];
+}
 
 // ---------------------------------------------------------------------------
 // Binarios externos (yt-dlp, ffmpeg, zip)
@@ -446,7 +467,7 @@ async function resolveWithYtDlp(input) {
 
   const { code, stdout, stderr } = await execCollect(
     YTDLP_BIN,
-    ['--flat-playlist', '-J', '--no-warnings', '--ignore-errors', target],
+    [...ytdlpCookieArgs(), '--flat-playlist', '-J', '--no-warnings', '--ignore-errors', target],
     60000,
   );
 
@@ -542,6 +563,7 @@ function downloadTrackWithYtDlp(track, job) {
     const outTemplate = path.join(DOWNLOADS_DIR, `${stem}.%(ext)s`);
 
     const args = [
+      ...ytdlpCookieArgs(),
       '-f', 'bestaudio[ext=m4a]/bestaudio/best',
       '--extract-audio',
       '--audio-format', 'm4a',
@@ -919,12 +941,20 @@ const server = http.createServer(async (req, res) => {
       if (!tracks.length) {
         return sendJson(res, 400, { error: 'Selecciona al menos una canción.' });
       }
+      if (tracks.length > MAX_BATCH_TRACKS) {
+        return sendJson(res, 400, { error: `Máximo ${MAX_BATCH_TRACKS} canciones por lote.` });
+      }
+      const runningCount = [...jobs.values()].filter((j) => j.status === 'running' || j.status === 'queued').length;
+      if (runningCount >= MAX_ACTIVE_JOBS) {
+        return sendJson(res, 429, { error: 'El servidor está ocupado con otras descargas. Intenta de nuevo en un momento.' });
+      }
       const jobId = crypto.randomBytes(8).toString('hex');
       const job = {
         id: jobId,
         playlistTitle: String(body.playlistTitle || 'Playlist'),
         tracks,
         status: 'queued',
+        createdAt: Date.now(),
         currentIndex: 0,
         completed: [],
         failed: [],
@@ -1068,6 +1098,38 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 500, { error: err?.message || 'Error interno del servidor' });
   }
 });
+
+// Limpieza automática de archivos viejos en la nube (TTL en minutos)
+if (DOWNLOAD_TTL_MIN > 0) {
+  const ttlMs = DOWNLOAD_TTL_MIN * 60 * 1000;
+  setInterval(async () => {
+    const now = Date.now();
+    try {
+      const entries = await fsp.readdir(DOWNLOADS_DIR);
+      const removed = new Set();
+      for (const name of entries) {
+        const p = path.join(DOWNLOADS_DIR, name);
+        const st = await fsp.stat(p).catch(() => null);
+        if (st && st.isFile() && now - st.mtimeMs > ttlMs) {
+          await fsp.unlink(p).catch(() => {});
+          removed.add(name);
+        }
+      }
+      if (removed.size) {
+        const idx = await readDownloadedIndex();
+        for (const [k, v] of Object.entries(idx)) {
+          if (removed.has(v)) delete idx[k];
+        }
+        await writeDownloadedIndex(idx);
+      }
+      for (const [id, j] of jobs) {
+        if ((j.status === 'done' || j.status === 'cancelled') && now - (j.createdAt || 0) > ttlMs) {
+          jobs.delete(id);
+        }
+      }
+    } catch {}
+  }, 5 * 60 * 1000).unref();
+}
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {

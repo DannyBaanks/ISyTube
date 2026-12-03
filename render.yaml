@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: isytube-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: DOWNLOAD_TTL_MIN
+        value: "30"
+      - key: MAX_ACTIVE_JOBS
+        value: "3"
+      - key: MAX_BATCH_TRACKS
+        value: "60"
+      - key: ALLOW_ORIGIN
+        value: https://dannybaanks.github.io

@@ -1,12 +1,23 @@
+import { DEFAULT_API_BASE } from './config.js';
+
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
 const SERVER_KEY = 'isytube.apiBase';
 
+function initialApiBase() {
+  const saved = (localStorage.getItem(SERVER_KEY) || '').trim().replace(/\/+$/, '');
+  if (saved) return saved;
+  if (location.hostname.endsWith('.github.io')) {
+    return (DEFAULT_API_BASE || '').trim().replace(/\/+$/, '');
+  }
+  return '';
+}
+
 const state = {
   tab: 'youtube',
   mode: 'link',
-  apiBase: (localStorage.getItem(SERVER_KEY) || '').replace(/\/+$/, ''),
+  apiBase: initialApiBase(),
   serverOnline: false,
   oauth: { configured: false, connected: false, redirectUri: '' },
   playlists: [],

@@ -38,4 +38,15 @@ No necesitas cuenta para playlists públicas o no listadas. Si también quieres 
 3. En **URI de redirección autorizados**, agrega exactamente la URL que muestra la pestaña **Cuenta** de ISyTube (por ejemplo `http://127.0.0.1:8742/api/oauth/callback` o `https://<tu-pc>.ts.net:8742/api/oauth/callback`).
 4. En la pestaña **Cuenta**, importa `client_secret_*.json` (o pega Client ID/Secret) y pulsa **Conectar con Google**.
 
-Las credenciales y el `refresh_token` se guardan únicamente en local en `.data/oauth.json` (ignorado por git, permisos `0600`).
+## 4. Desplegar el backend 24/7 en la nube (modo público sin descargar el repo)
+
+El repo ya incluye `Dockerfile` y `render.yaml` con limpieza automática de archivos cada 30 min (`DOWNLOAD_TTL_MIN=30`) y límite de concurrencia (`MAX_ACTIVE_JOBS=3`).
+
+### En Render (gratis, 2 clics)
+1. Entra a [dashboard.render.com](https://dashboard.render.com) → **New → Blueprint** → selecciona `DannyBaanks/ISyTube`.
+2. Render detecta `render.yaml`, construye el `Dockerfile` (Node 24 + `yt-dlp` + `ffmpeg` + `zip`) y te da una URL HTTPS (ej. `https://isytube-api.onrender.com`).
+3. Pon esa URL en `public/config.js` (`export const DEFAULT_API_BASE = 'https://isytube-api.onrender.com';`) y haz `git push`. Desde ese momento cualquier persona que abra `https://dannybaanks.github.io/ISyTube/` podrá descargar directo sin instalar ni configurar nada.
+
+### Si YouTube muestra anti-bot en IP de datacenter
+Exporta `cookies.txt` de una cuenta secundaria de YouTube en base64 (`base64 -w0 cookies.txt`) y agrégalo como variable de entorno `YTDLP_COOKIES_B64` en Render / Railway / Fly.io. El servidor la detecta automáticamente.
+
